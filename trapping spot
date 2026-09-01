@@ -1,0 +1,1479 @@
+print("[HUB] starting...")
+local ok, err = pcall(function()
+
+local Players = game:GetService("Players")
+local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Tween = game:GetService("TweenService")
+local RS2 = game:GetService("ReplicatedStorage")
+local Light = game:GetService("Lighting")
+local VIM = game:GetService("VirtualInputManager")
+
+local UGS = nil
+pcall(function() UGS = game:GetService("UserGameSettings") end)
+if not UGS then pcall(function() UGS = UserSettings():GetService("UserGameSettings") end) end
+if not UGS then pcall(function() UGS = game:GetService("UserSettings"):GetService("UserGameSettings") end) end
+
+local LP, PG
+for i = 1, 200 do LP = game.Players.LocalPlayer; if LP then break end; task.wait(0.05) end
+if not LP then error("no LocalPlayer") end
+for i = 1, 200 do PG = LP:FindFirstChild("PlayerGui"); if PG then break end; task.wait(0.05) end
+if not PG then error("no PlayerGui") end
+
+local hum = function(p) local c = p and p.Character; return c and c:FindFirstChildOfClass("Humanoid") end
+local root = function(p) local c = p and p.Character; return c and c:FindFirstChild("HumanoidRootPart") end
+local cl = function(v, a, b) return math.max(a, math.min(b, v)) end
+
+local conns = {}
+local reg = function(c) if c then table.insert(conns, c) end end
+local sg = nil
+
+local ACC = Color3.fromRGB(255,140,40)
+local TXT = Color3.fromRGB(238,238,246)
+local SUB = Color3.fromRGB(150,150,168)
+local BG  = Color3.fromRGB(11,12,16)
+local PAN = Color3.fromRGB(24,25,33)
+local GRN = Color3.fromRGB(70,220,130)
+local RED = Color3.fromRGB(235,80,90)
+local WD = 16
+
+local function camRestore()
+local cam = workspace.CurrentCamera
+if cam then pcall(function()
+cam.CameraType = Enum.CameraType.Custom
+cam.CameraSubject = hum(LP) or root(LP)
+cam.FieldOfView = 70
+end) end
+end
+local function mousePos()
+local ok, v = pcall(function() return UIS:GetMouseLocation() end)
+if ok and v then return v end
+ok, v = pcall(function() return UIS:GetMousePosition() end)
+if ok and v then return v end
+return Vector2.new(0, 0)
+end
+local function mouseWorld()
+local cam = workspace.CurrentCamera
+if not cam then return nil end
+local m = mousePos()
+local ok, ray = pcall(function() return cam:ScreenPointToRay(m.X, m.Y) end)
+if not ok then return nil end
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Blacklist
+params.FilterDescendantsInstances = { LP.Character }
+local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, params)
+if hit then return hit.Position + hit.Normal * 0.5 end
+return ray.Origin + ray.Direction * 60
+end
+
+-- FLY (mouse aim up/down)
+local flyOn, flySpeed, flyBV, autoF = false, 50, nil, false
+local function flyEnsure()
+local r = root(LP)
+if not r then return nil end
+if not (flyBV and flyBV.Parent) then
+flyBV = Instance.new("BodyVelocity")
+flyBV.MaxForce = Vector3.new(9e9,9e9,9e9)
+flyBV.Parent = r
+end
+return r
+end
+local function setFly(on)
+flyOn = on
+local h = hum(LP)
+if on then
+if h then h.WalkSpeed = flySpeed end
+flyEnsure()
+print("[HUB] FLY ON - aim mouse up/down")
+else
+if flyBV then pcall(function() flyBV:Destroy() end) end
+flyBV = nil
+if h then h.WalkSpeed = WD; pcall(function() h:ChangeState(Enum.HumanoidStateType.Running) end) end
+print("[HUB] FLY OFF")
+end
+end
+reg(RS.RenderStepped:Connect(function()
+if not flyOn then return end
+local h, r = hum(LP), flyEnsure()
+if not (h and r and flyBV) then return end
+pcall(function()
+h.Sit = false
+h.WalkSpeed = flySpeed
+if h:GetState() ~= Enum.HumanoidStateType.Flying then h:ChangeState(Enum.HumanoidStateType.Flying) end
+end)
+local cam = workspace.CurrentCamera
+local dir = Vector3.new()
+if cam then
+local look, rt = cam.CFrame.LookVector, cam.CFrame.RightVector
+if UIS:IsKeyDown(Enum.KeyCode.W) or autoF then dir = dir + look end
+if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - look end
+if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - rt end
+if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + rt end
+end
+if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
+if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
+if dir.Magnitude > 0.01 then dir = dir.Unit * flySpeed end
+flyBV.Velocity = flyBV.Velocity:Lerp(dir, 0.3)
+end))
+
+-- FREE CAM
+local fcOn, fcSpeed, fcConn, fcYaw, fcPitch, fcPos = false, 30, nil, 0, 0, nil
+local function setFreecam(on)
+local cam = workspace.CurrentCamera
+if not on then
+fcOn = false
+if fcConn then fcConn:Disconnect(); fcConn = nil end
+camRestore()
+print("[HUB] freecam off")
+return
+end
+local r = root(LP)
+if not r then print("[HUB] no character"); return end
+fcOn = true
+fcPos = cam and cam.CFrame.Position or (r.Position + Vector3.new(0,6,12))
+if cam then
+local lv = cam.CFrame.LookVector
+fcYaw = math.atan2(-lv.X, -lv.Z)
+fcPitch = math.asin(cl(cl(lv.Y,-1,1),-1,1))
+cam.CameraType = Enum.CameraType.Scriptable
+end
+pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+fcConn = RS.RenderStepped:Connect(function(dt)
+if not fcOn then return end
+local okm, md = pcall(function() return UIS:GetMouseDelta() end)
+if okm and md then
+fcYaw = fcYaw - md.X * 0.0032
+fcPitch = cl(fcPitch + md.Y * 0.0032, -1.55, 1.55)
+end
+local cf = CFrame.new(fcPos) * CFrame.Angles(0, fcYaw, 0) * CFrame.Angles(fcPitch, 0, 0)
+local dir = Vector3.new()
+if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + cf.LookVector end
+if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - cf.LookVector end
+if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - cf.RightVector end
+if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + cf.RightVector end
+if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
+if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
+if dir.Magnitude > 0.01 then dir = dir.Unit * fcSpeed end
+fcPos = fcPos + dir * dt
+local c = workspace.CurrentCamera
+if c then c.CFrame = cf end
+end)
+print("[HUB] freecam on - WASD + mouse")
+end
+
+-- CAR FLY (cached, lag-safe)
+local cfOn, cfSpeed, cfBV, cfGV, cfVehicle, cfRoot, cfRescanT = false, 45, nil, nil, nil, nil, 0
+local function findSeatVehicle()
+local char = LP.Character
+if not char then return nil end
+for _, v in ipairs(workspace:GetDescendants()) do
+if v:IsA("Model") then
+local seat = v:FindFirstChildOfClass("VehicleSeat") or v:FindFirstChildOfClass("Seat")
+if seat and seat.Occupant and seat.Occupant.Parent == char then return v end
+end
+end
+return nil
+end
+local function vehicleRoot(v)
+if v:IsA("Model") then
+if v.PrimaryPart then return v.PrimaryPart end
+local best, bs = nil, -1
+for _, p in ipairs(v:GetDescendants()) do
+if p:IsA("BasePart") and not p.Anchored and p.Size.Magnitude > bs then bs = p.Size.Magnitude; best = p end
+end
+if best then return best end
+end
+for _, p in ipairs(v:GetDescendants()) do if p:IsA("BasePart") then return p end end
+return nil
+end
+local function setCarFly(on)
+cfOn = on
+if on then
+cfVehicle = findSeatVehicle()
+if not cfVehicle then cfOn = false; print("[HUB] car fly: sit in a vehicle first"); return end
+cfRoot = vehicleRoot(cfVehicle)
+print("[HUB] CAR FLY ON - camera aims the car")
+else
+cfOn = false; cfVehicle = nil; cfRoot = nil
+if cfBV then pcall(function() cfBV:Destroy() end) end; cfBV = nil
+if cfGV then pcall(function() cfGV:Destroy() end) end; cfGV = nil
+print("[HUB] CAR FLY OFF")
+end
+end
+reg(RS.RenderStepped:Connect(function(dt)
+if not cfOn then return end
+if not cfVehicle or not cfVehicle.Parent then
+cfRescanT = cfRescanT + dt
+if cfRescanT >= 1 then
+cfRescanT = 0
+cfVehicle = findSeatVehicle()
+cfRoot = cfVehicle and vehicleRoot(cfVehicle) or nil
+end
+if not cfVehicle then return end
+end
+if not cfRoot or not cfRoot.Parent then cfRoot = vehicleRoot(cfVehicle) end
+local rp = cfRoot
+if not rp then return end
+if not (cfBV and cfBV.Parent == rp) then
+if cfBV then pcall(function() cfBV:Destroy() end) end
+cfBV = Instance.new("BodyVelocity")
+cfBV.MaxForce = Vector3.new(9e9,9e9,9e9)
+cfBV.Parent = rp
+end
+if not (cfGV and cfGV.Parent == rp) then
+if cfGV then pcall(function() cfGV:Destroy() end) end
+cfGV = Instance.new("BodyGyro")
+cfGV.MaxTorque = Vector3.new(9e9,9e9,9e9)
+cfGV.P = 20000
+cfGV.D = 5000
+cfGV.Parent = rp
+end
+local cam = workspace.CurrentCamera
+local flat = Vector3.new(0,0,-1)
+local rt = Vector3.new(1,0,0)
+if cam then
+local lv = cam.CFrame.LookVector
+rt = cam.CFrame.RightVector
+flat = Vector3.new(lv.X, 0, lv.Z)
+if flat.Magnitude > 0.05 then flat = flat.Unit end
+end
+local dir = Vector3.new()
+if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + flat end
+if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - flat end
+if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - rt end
+if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + rt end
+if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
+if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
+if dir.Magnitude > 0.01 then dir = dir.Unit * cfSpeed end
+cfBV.Velocity = dir
+cfGV.CFrame = CFrame.lookAt(rp.Position, rp.Position + flat)
+end))
+
+-- NOCLIP (every other frame)
+local noclipOn, ncOrig, ncC = false, {}, 0
+local function setNoclip(on) noclipOn = on; print("[HUB] NOCLIP " .. (on and "ON" or "OFF")) end
+reg(RS.Stepped:Connect(function()
+ncC = ncC + 1
+if ncC % 2 ~= 0 then return end
+local c = LP.Character
+if not c then return end
+if noclipOn or flyOn then
+for _, p in ipairs(c:GetDescendants()) do
+if p:IsA("BasePart") then
+if ncOrig[p] == nil then ncOrig[p] = p.CanCollide end
+p.CanCollide = false
+end
+end
+else
+for p, v in pairs(ncOrig) do if p and p.Parent then pcall(function() p.CanCollide = v end) end end
+ncOrig = {}
+end
+end))
+
+-- INF JUMP
+local infJump = false
+reg(UIS.JumpRequest:Connect(function()
+if infJump and not flyOn then
+local h = hum(LP)
+if h then pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end) end
+end
+end))
+reg(RS.Heartbeat:Connect(function()
+if not (infJump and not flyOn) then return end
+if UIS:IsKeyDown(Enum.KeyCode.Space) then
+local h = hum(LP)
+if h then
+local st = h:GetState()
+if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end)
+end
+end
+end
+end))
+
+-- MOVEMENT STATS (one heartbeat)
+local spdOn, spdVal, spdOrig = false, 16, nil
+local jpOn, jpVal = false, 50
+local hipOn, hipVal, hipOrig = false, 0, nil
+local gravOn, gravVal, gravOrig = false, 196.2, nil
+reg(RS.Heartbeat:Connect(function()
+local h = hum(LP)
+if not h then return end
+if spdOn then pcall(function() h.WalkSpeed = spdVal end) end
+if jpOn then pcall(function() h.JumpPower = jpVal end) end
+if hipOn then pcall(function() h.HipHeight = hipVal end) end
+if gravOn then pcall(function() h.Gravity = gravVal end) end
+end))
+
+-- BHOP
+local bhopOn = false
+reg(RS.Heartbeat:Connect(function()
+if not bhopOn then return end
+local h = hum(LP)
+if not h then return end
+local st = h:GetState()
+if st == Enum.HumanoidStateType.Running or st == Enum.HumanoidStateType.Landing then
+pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end)
+end
+end))
+
+-- SPIN
+local spinOn, spinSpeed = false, 20
+reg(RS.RenderStepped:Connect(function(dt)
+if spinOn then
+local r = root(LP)
+if r then r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(spinSpeed) * dt * 60, 0) end
+end
+end))
+
+-- ESP (30Hz)
+local espOn, espObjs, espColor, espF = false, {}, Color3.fromRGB(255,80,80), 0
+local function espMake(p)
+if espObjs[p] then return end
+local objs = {}
+local function line()
+local d = Drawing.new("Line")
+d.Color = espColor; d.Thickness = 1.2; d.Transparency = 1; d.Visible = false
+return d
+end
+objs.tr = line()
+objs.b1, objs.b2, objs.b3, objs.b4 = line(), line(), line(), line()
+objs.nm = Drawing.new("Text")
+objs.nm.Color = espColor; objs.nm.Size = 13; objs.nm.Center = true; objs.nm.Outline = true; objs.nm.Visible = false
+espObjs[p] = objs
+end
+local function espCleanup()
+for _, objs in pairs(espObjs) do for _, d in pairs(objs) do pcall(function() d:Remove() end) end end
+espObjs = {}
+end
+local function espTick()
+local cam = workspace.CurrentCamera
+if not cam then return end
+local scr = cam.ViewportSize
+local mid = Vector2.new(scr.X / 2, scr.Y)
+for p, objs in pairs(espObjs) do
+local r, h = root(p), hum(p)
+local vis = false
+if r and h and h.Health > 0 then
+local pos, onscr = cam:WorldToViewportPoint(r.Position + Vector3.new(0,2.4,0))
+if onscr then
+vis = true
+local p2 = Vector2.new(pos.X, pos.Y)
+objs.tr.From, objs.tr.To = mid, p2
+local sc = 1 / math.max(0.2, pos.Z) * 10
+local w, hh = sc * 1.15, sc * 2.5
+local tl, br2 = p2 + Vector2.new(-w, -hh), p2 + Vector2.new(w, hh)
+objs.b1.From, objs.b1.To = tl, Vector2.new(br2.X, tl.Y)
+objs.b2.From, objs.b2.To = Vector2.new(br2.X, tl.Y), br2
+objs.b3.From, objs.b3.To = br2, Vector2.new(tl.X, br2.Y)
+objs.b4.From, objs.b4.To = Vector2.new(tl.X, br2.Y), tl
+objs.nm.Position = Vector2.new(p2.X, tl.Y - 14)
+objs.nm.Text = p.Name .. "  " .. math.floor((cam.CFrame.Position - r.Position).Magnitude) .. "m"
+end
+end
+for _, d in pairs(objs) do d.Visible = vis end
+end
+end
+local function setEsp(on)
+local okd = pcall(function() local d = Drawing.new("Line"); d:Remove() end)
+if on and not okd then print("[HUB] ESP: Drawing API not supported"); return end
+espOn = on
+if on then
+for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then espMake(p) end end
+print("[HUB] ESP ON")
+else
+espCleanup()
+print("[HUB] ESP OFF")
+end
+end
+local function espColorSet(c)
+espColor = c
+for _, objs in pairs(espObjs) do for _, d in pairs(objs) do pcall(function() d.Color = c end) end end
+end
+reg(RS.RenderStepped:Connect(function()
+if not espOn then return end
+espF = espF + 1
+if espF % 2 == 0 then espTick() end
+end))
+reg(Players.PlayerAdded:Connect(function(p) if espOn then espMake(p) end end))
+reg(Players.PlayerRemoving:Connect(function(p)
+local objs = espObjs[p]
+if objs then
+for _, d in pairs(objs) do pcall(function() d:Remove() end) end
+espObjs[p] = nil
+end
+end))
+
+-- FULLBRIGHT / FOV / TIME
+local fbOn, fbOld = false, {}
+local function setFullbright(on)
+if on then
+if not fbOld.b then
+fbOld.b = Light.Brightness; fbOld.a = Light.Ambient; fbOld.o = Light.OutdoorAmbient; fbOld.c = Light.ClockTime
+end
+Light.Brightness = 2; Light.Ambient = Color3.new(1,1,1); Light.OutdoorAmbient = Color3.new(1,1,1)
+print("[HUB] fullbright on")
+else
+if fbOld.b then
+Light.Brightness = fbOld.b; Light.Ambient = fbOld.a; Light.OutdoorAmbient = fbOld.o; Light.ClockTime = fbOld.c
+fbOld = {}
+end
+print("[HUB] fullbright off")
+end
+fbOn = on
+end
+local fovOn, fovVal = false, 70
+reg(RS.RenderStepped:Connect(function()
+if fovOn then local cam = workspace.CurrentCamera; if cam then pcall(function() cam.FieldOfView = fovVal end) end end
+end))
+local timeOn, timeVal = false, 14
+reg(RS.Heartbeat:Connect(function() if timeOn then pcall(function() Light.ClockTime = timeVal end) end end))
+
+-- LOW GFX MODE (safe without UserGameSettings)
+local gfxOn, gfxOld = false, {}
+local function setLowGfx(on)
+if on then
+if gfxOld.fs == nil then
+gfxOld.fs, gfxOld.fe = Light.FogStart, Light.FogEnd
+gfxOld.gs = Light.GlobalShadows
+if UGS then pcall(function() gfxOld.q = UGS.QualityLevel end) end
+end
+if UGS then pcall(function() UGS.QualityLevel = 1 end) end
+Light.GlobalShadows = false
+Light.FogEnd = 120
+Light.FogStart = 40
+print("[HUB] low gfx on")
+else
+if gfxOld.fs ~= nil then
+if UGS and gfxOld.q ~= nil then pcall(function() UGS.QualityLevel = gfxOld.q end) end
+Light.GlobalShadows = gfxOld.gs
+Light.FogEnd = gfxOld.fe
+Light.FogStart = gfxOld.fs
+gfxOld = {}
+end
+print("[HUB] low gfx off")
+end
+gfxOn = on
+end
+
+-- FPS HUD
+local fpsOn, fpsLbl, fpsAcc, fpsN, fpsT = false, nil, 0, 0, 0
+local function setFpsHud(on)
+fpsOn = on
+if on then
+if not (fpsLbl and fpsLbl.Parent) then
+fpsLbl = Instance.new("TextLabel")
+fpsLbl.Size = UDim2.new(0, 90, 0, 20)
+fpsLbl.Position = UDim2.new(1, -100, 0, 10)
+fpsLbl.BackgroundTransparency = 1
+fpsLbl.Text = "FPS --"
+fpsLbl.Font = Enum.Font.GothamBold
+fpsLbl.TextSize = 13
+fpsLbl.TextColor3 = GRN
+fpsLbl.TextXAlignment = Enum.TextXAlignment.Right
+fpsLbl.Parent = sg
+end
+elseif fpsLbl then
+pcall(function() fpsLbl:Destroy() end)
+fpsLbl = nil
+end
+end
+reg(RS.RenderStepped:Connect(function(dt)
+if not fpsOn then return end
+fpsAcc = fpsAcc + dt; fpsN = fpsN + 1; fpsT = fpsT + dt
+if fpsT >= 0.25 then
+local fps = math.floor(fpsN / fpsAcc + 0.5)
+if fpsLbl and fpsLbl.Parent then
+fpsLbl.Text = "FPS " .. fps
+fpsLbl.TextColor3 = (fps >= 45) and GRN or ((fps >= 25) and Color3.fromRGB(255,200,80) or RED)
+end
+fpsT = 0; fpsAcc = 0; fpsN = 0
+end
+end))
+
+-- HITBOX
+local hbN, hbOn, hbMap, hbC = 6, false, {}, 0
+local function hbScale(p)
+local c = p.Character
+if not c then return end
+local h = c:FindFirstChildOfClass("Humanoid")
+if not h or h.Health <= 0 then return end
+local m = hbMap[p]
+if not m then m = {}; hbMap[p] = m end
+for _, v in ipairs(c:GetDescendants()) do
+if v:IsA("BasePart") then
+if m[v] == nil then m[v] = v.Size end
+local target = m[v] * hbN
+if (v.Size - target).Magnitude > 0.02 then
+pcall(function() v.Size = target end)
+end
+end
+end
+end
+local function hbRestore(p)
+local m = hbMap[p]
+if not m then return end
+for v, sz in pairs(m) do if v and v.Parent then pcall(function() v.Size = sz end) end end
+hbMap[p] = nil
+end
+local function setHitbox(on)
+hbOn = on
+if on then
+for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then hbScale(p) end end
+print("[HUB] HITBOX ON x" .. hbN)
+else
+for _, p in ipairs(Players:GetPlayers()) do hbRestore(p) end
+print("[HUB] HITBOX OFF")
+end
+end
+reg(RS.Heartbeat:Connect(function()
+if not hbOn then return end
+hbC = hbC + 1
+if hbC % 30 == 0 then for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then hbScale(p) end end end
+end))
+reg(Players.PlayerRemoving:Connect(function(p) hbRestore(p) end))
+
+-- AMMO / LEVEL helpers
+local function isAmmo(s)
+s = (s or ""):lower()
+return s:find("ammo",1,true) or s:find("mag",1,true) or s:find("bullet",1,true)
+or s:find("clip",1,true) or s:find("reserve",1,true) or s:find("cartridge",1,true)
+end
+local function isLvl(s)
+s = (s or ""):lower()
+return s:find("level",1,true) or s:find("xp",1,true) or s:find("rank",1,true)
+or s:find("exp",1,true) or s:find("experience",1,true)
+end
+local function patchAttrs(inst, pred, val)
+local n = 0
+local ok2, attrs = pcall(function() return inst:GetAttributes() end)
+if ok2 and attrs then
+for k, v in pairs(attrs) do
+if type(k) == "string" and type(v) == "number" and pred(k) then
+pcall(function() inst:SetAttribute(k, val) end)
+n = n + 1
+end
+end
+end
+return n
+end
+
+-- INF AMMO (2x/sec)
+local ammoOn = false
+local function ammoWrite()
+local n = 0
+local function scan(inst)
+if not inst then return end
+for _, v in ipairs(inst:GetDescendants()) do
+if v:IsA("ValueBase") then
+if isAmmo(v.Name) then
+local ok3 = pcall(function() v.Value = 9999 end)
+if ok3 then n = n + 1 end
+end
+n = n + patchAttrs(v, isAmmo, 9999)
+elseif v:IsA("Tool") then
+n = n + patchAttrs(v, isAmmo, 9999)
+end
+end
+end
+scan(LP.Character); scan(LP:FindFirstChild("Backpack")); scan(PG); scan(RS2)
+return n
+end
+local lastTool
+local function fireAmmoRemotes()
+local fired = 0
+local function scan(inst)
+if not inst then return end
+for _, r in ipairs(inst:GetDescendants()) do
+if r:IsA("RemoteEvent") then
+local rn = r.Name:lower()
+if rn:find("ammo",1,true) or rn:find("reload",1,true) then
+pcall(function() r:FireServer(9999) end); fired = fired + 1
+pcall(function() r:FireServer(9999,9999) end); fired = fired + 1
+pcall(function() r:FireServer("ammo",9999) end); fired = fired + 1
+end
+end
+end
+end
+scan(RS2); scan(PG)
+if fired > 0 then print("[HUB] ammo remotes fired: " .. fired) end
+end
+local function setAmmo(on)
+ammoOn = on
+lastTool = nil
+if on then
+local n = ammoWrite()
+fireAmmoRemotes()
+print("[HUB] INF AMMO ON - patched " .. n .. " value(s)")
+else
+print("[HUB] INF AMMO OFF")
+end
+end
+reg(RS.Heartbeat:Connect(function()
+if not ammoOn then return end
+local c = LP.Character
+local t = c and c:FindFirstChildOfClass("Tool")
+if t and t ~= lastTool then
+lastTool = t
+task.spawn(function() task.wait(0.4); if ammoOn then fireAmmoRemotes() end end)
+elseif not t then
+lastTool = nil
+end
+end))
+local function scanAmmo()
+local n = 0
+local function s(inst, tag)
+if not inst then return end
+for _, v in ipairs(inst:GetDescendants()) do
+if v:IsA("ValueBase") and isAmmo(v.Name) then
+local val = "?"
+pcall(function() val = tostring(v.Value) end)
+print("[AMMO] " .. tag .. " " .. v.Name .. " = " .. val)
+n = n + 1
+end
+end
+end
+s(LP.Character, "CHAR"); s(LP:FindFirstChild("Backpack"), "BP"); s(PG, "GUI"); s(RS2, "RS")
+print("[AMMO] scan: " .. n .. " value(s). If 0 -> server-side ammo, client can't force it.")
+end
+
+-- INF LEVEL (2x/sec)
+local lvlOn = false
+local function lvlWrite()
+local n = 0
+local function scan(inst)
+if not inst then return end
+for _, v in ipairs(inst:GetDescendants()) do
+if v:IsA("ValueBase") then
+if isLvl(v.Name) then
+local ok3 = pcall(function() v.Value = 8000 end)
+if ok3 then n = n + 1 end
+end
+n = n + patchAttrs(v, isLvl, 8000)
+end
+end
+end
+scan(LP); scan(LP.Character); scan(PG)
+return n
+end
+local function setLvl(on)
+lvlOn = on
+if on then print("[HUB] INF LEVEL ON - wrote " .. lvlWrite() .. " value(s)")
+else print("[HUB] INF LEVEL OFF") end
+end
+local slowT = 0
+reg(RS.Heartbeat:Connect(function(dt)
+slowT = slowT + dt
+if slowT < 0.5 then return end
+slowT = 0
+if ammoOn then ammoWrite() end
+if lvlOn then lvlWrite() end
+end))
+
+-- DUPE
+local function dupeGun()
+local bp = LP:FindFirstChild("Backpack")
+if not bp then bp = Instance.new("Backpack"); bp.Parent = LP end
+local char = LP.Character
+local list = {}
+local eq = char and char:FindFirstChildOfClass("Tool")
+if eq then list[#list + 1] = eq end
+for _, t in ipairs(bp:GetChildren()) do if t:IsA("Tool") then list[#list + 1] = t end end
+if #list == 0 then print("[HUB] dupe: no gun - equip one first"); return end
+local done = 0
+for _, t in ipairs(list) do
+local ok3 = pcall(function()
+local c2 = t:Clone()
+c2.Name = t.Name .. "_2"
+c2.Parent = bp
+end)
+if ok3 then done = done + 1 end
+end
+print("[HUB] dupe: " .. done .. " gun(s) added")
+end
+
+-- AUTO CLICK
+local acOn, acCps, acT = false, 15, 0
+reg(RS.Heartbeat:Connect(function(dt)
+if not acOn then return end
+acT = acT + dt
+if acT >= 1 / acCps then
+acT = 0
+pcall(function()
+local m = mousePos()
+VIM:SendMouseButtonEvent(m.X, m.Y, 0, true, game, 1)
+VIM:SendMouseButtonEvent(m.X, m.Y, 0, false, game, 1)
+end)
+local c = LP.Character
+local t = c and c:FindFirstChildOfClass("Tool")
+if t then pcall(function() t:Activate() end) end
+end
+end))
+
+-- TARGET / TP / BRING / FLING / SPECTATE
+local targetName = nil
+local tps = {}
+local rebuildSaves = nil
+local function tpExact(pos)
+local r = root(LP)
+if not r then return end
+local rot = r.CFrame - r.CFrame.Position
+local h = hum(LP)
+for i = 1, 6 do
+pcall(function()
+r.Velocity = Vector3.new()
+r.AssemblyLinearVelocity = Vector3.new()
+r.CFrame = CFrame.new(pos) * rot
+end)
+task.wait(0.02)
+end
+if h then pcall(function() h.Sit = false end) end
+end
+local function getTarget()
+local p = targetName and Players:FindFirstChild(targetName)
+return (p and p ~= LP and p) or nil
+end
+local function tpTarget()
+local t = getTarget()
+if not t then print("[HUB] no target"); return end
+local r = root(t)
+if not r then print("[HUB] target dead"); return end
+tpExact(r.Position + Vector3.new(0,0.5,0))
+print("[HUB] TP to " .. t.Name)
+end
+local function bringTarget()
+local t, r = getTarget(), root(LP)
+if not (t and r) then print("[HUB] no target"); return end
+local tr = root(t)
+if not tr then return end
+local pos = r.Position + Vector3.new(0,0.5,0)
+local rot = tr.CFrame - tr.CFrame.Position
+for i = 1, 8 do
+pcall(function()
+tr.Velocity = Vector3.new()
+tr.AssemblyLinearVelocity = Vector3.new()
+tr.CFrame = CFrame.new(pos) * rot
+end)
+task.wait(0.02)
+end
+print("[HUB] brought " .. t.Name)
+end
+local function bringAll()
+local r = root(LP)
+if not r then return end
+local pos = r.Position + Vector3.new(0,0.5,0)
+local n = 0
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= LP then
+local tr = root(p)
+if tr then
+local rot = tr.CFrame - tr.CFrame.Position
+for i = 1, 6 do
+pcall(function()
+tr.Velocity = Vector3.new()
+tr.AssemblyLinearVelocity = Vector3.new()
+tr.CFrame = CFrame.new(pos) * rot
+end)
+task.wait(0.02)
+end
+n = n + 1
+end
+end
+end
+print("[HUB] brought " .. n .. " player(s)")
+end
+local function flingTarget()
+local t = getTarget()
+if not t then print("[HUB] no target"); return end
+local tr = root(t)
+if not tr then return end
+pcall(function()
+tr.Velocity = Vector3.new(0,200,0)
+tr.AssemblyLinearVelocity = Vector3.new(0,200,0)
+end)
+print("[HUB] flung " .. t.Name)
+end
+local function flingAll()
+local n = 0
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= LP then
+local tr = root(p)
+if tr then
+pcall(function()
+tr.Velocity = Vector3.new(0,200,0)
+tr.AssemblyLinearVelocity = Vector3.new(0,200,0)
+end)
+n = n + 1
+end
+end
+end
+print("[HUB] flung " .. n .. " player(s)")
+end
+local specOn, specConn = false, nil
+local function setSpectate(on)
+local cam = workspace.CurrentCamera
+if not on then
+specOn = false
+if specConn then specConn:Disconnect(); specConn = nil end
+camRestore()
+print("[HUB] spectate off")
+return
+end
+local t = getTarget()
+if not t then print("[HUB] no target - pick one first"); return end
+specOn = true
+if cam then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = hum(t) or root(t) end
+specConn = RS.RenderStepped:Connect(function()
+if not specOn then return end
+local p2 = getTarget()
+local th = p2 and hum(p2)
+if th then
+local c = workspace.CurrentCamera
+if c then c.CameraType = Enum.CameraType.Custom; c.CameraSubject = th end
+end
+end)
+print("[HUB] spectating " .. t.Name)
+end
+
+-- AIM LOCK / AIMBOT
+local aimOn, lockOn = false, false
+local function aimCamMode()
+local cam = workspace.CurrentCamera
+if not cam then return end
+cam.CameraType = (aimOn or lockOn) and Enum.CameraType.Scriptable or Enum.CameraType.Custom
+end
+local function faceTarget(aimPos)
+local char = LP.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if not (hrp and aimPos) then return end
+local flat = Vector3.new(aimPos.X, hrp.Position.Y, aimPos.Z)
+if (flat - hrp.Position).Magnitude > 0.5 then
+hrp.CFrame = CFrame.new(hrp.Position, flat)
+end
+end
+reg(RS.RenderStepped:Connect(function()
+if not (aimOn or lockOn) then return end
+local t = getTarget()
+local cam = workspace.CurrentCamera
+if not (t and cam) then return end
+local head = t.Character and t.Character:FindFirstChild("Head")
+local hrp = root(t)
+local aimPos = head and head.Position or (hrp and (hrp.Position + Vector3.new(0,2,0)))
+if not aimPos then return end
+cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aimPos)
+if aimOn then faceTarget(aimPos) end
+end))
+
+-- CLICK TP (hold T)
+local ctpOn, ctpHeld, ctpT = false, false, 0
+reg(UIS.InputBegan:Connect(function(i, g)
+if i.KeyCode == Enum.KeyCode.T and ctpOn and not g and not UIS:GetFocusedTextBox() then
+ctpHeld = true
+local w = mouseWorld()
+if w then tpExact(w) end
+end
+end))
+reg(UIS.InputEnded:Connect(function(i)
+if i.KeyCode == Enum.KeyCode.T then ctpHeld = false end
+end))
+reg(RS.Heartbeat:Connect(function(dt)
+if ctpOn and ctpHeld then
+ctpT = ctpT + dt
+if ctpT >= 0.12 then
+ctpT = 0
+local w = mouseWorld()
+if w then tpExact(w) end
+end
+end
+end))
+local function tpSpawn()
+local r = root(LP)
+local best, bd = nil, math.huge
+for _, v in ipairs(workspace:GetChildren()) do
+if v:IsA("SpawnLocation") or (v:IsA("BasePart") and v.Name:lower():find("spawn",1,true)) then
+local d = r and (v.Position - r.Position).Magnitude or 0
+if d < bd then bd = d; best = v end
+end
+end
+if best then
+tpExact(best.Position + Vector3.new(0,3,0))
+print("[HUB] tp to spawn")
+else
+print("[HUB] no spawn found")
+end
+end
+
+-- TP SAVES
+local function savePos(name)
+local r = root(LP)
+if not r then return end
+if name == nil or name == "" then name = "save" .. (#tps + 1) end
+table.insert(tps, { name = name, pos = r.Position })
+print("[HUB] saved " .. name)
+if rebuildSaves then pcall(rebuildSaves) end
+end
+local function tpSave(i)
+local s = tps[i or #tps]
+if not s then print("[HUB] no saves"); return end
+tpExact(s.pos)
+print("[HUB] tp -> " .. s.name)
+end
+local function delSave(i)
+table.remove(tps, i)
+if rebuildSaves then pcall(rebuildSaves) end
+end
+
+-- ANTI AFK
+local afkOn, afkT = false, 0
+reg(RS.Heartbeat:Connect(function(dt)
+if not afkOn then return end
+afkT = afkT + dt
+if afkT >= 20 then
+afkT = 0
+local h = hum(LP)
+if h then pcall(function() h.Jump = true; task.wait(0.1); h.Jump = false end) end
+end
+end))
+
+-- UNLOAD
+local function unload()
+if flyOn then setFly(false) end
+if fcOn then setFreecam(false) end
+if cfOn then setCarFly(false) end
+if hbOn then setHitbox(false) end
+if espOn then setEsp(false) end
+if fbOn then setFullbright(false) end
+if gfxOn then setLowGfx(false) end
+if specOn then setSpectate(false) end
+if fpsOn then setFpsHud(false) end
+if aimOn or lockOn then aimOn = false; lockOn = false; aimCamMode() end
+local c = LP.Character
+if c then
+for p, v in pairs(ncOrig) do if p and p.Parent then pcall(function() p.CanCollide = v end) end end
+ncOrig = {}
+local h = c:FindFirstChildOfClass("Humanoid")
+if h then
+if spdOrig then pcall(function() h.WalkSpeed = spdOrig end) else h.WalkSpeed = WD end
+if gravOn and gravOrig then pcall(function() h.Gravity = gravOrig end) end
+if hipOn and hipOrig then pcall(function() h.HipHeight = hipOrig end) end
+end
+end
+for _, cc in ipairs(conns) do pcall(function() cc:Disconnect() end) end
+if sg then pcall(function() sg:Destroy() end) end
+print("[HUB] unloaded")
+end
+
+-- UI
+local function corner(p, r) local cc = Instance.new("UICorner", p); cc.CornerRadius = UDim.new(0, r); return cc end
+local function txt(p, s, sz, col, f, ax)
+local l = Instance.new("TextLabel", p)
+l.BackgroundTransparency = 1; l.BorderSizePixel = 0
+l.Text = s; l.Font = f or Enum.Font.Gotham; l.TextSize = sz
+l.TextColor3 = col or TXT
+l.TextXAlignment = ax or Enum.TextXAlignment.Left
+l.TextYAlignment = Enum.TextYAlignment.Center
+return l
+end
+
+sg = Instance.new("ScreenGui")
+sg.Name = "TrappingSpot"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.Parent = PG
+
+local win = Instance.new("Frame")
+win.Size = UDim2.new(0, 460, 0, 620)
+win.Position = UDim2.new(0.5, -230, 0.5, -310)
+win.BackgroundColor3 = BG
+win.BorderSizePixel = 0
+win.Parent = sg
+corner(win, 16)
+
+local head = Instance.new("Frame")
+head.Size = UDim2.new(1, 0, 0, 48)
+head.BackgroundColor3 = Color3.fromRGB(17,18,24)
+head.BorderSizePixel = 0
+head.Parent = win
+corner(head, 16)
+local topAcc = Instance.new("Frame")
+topAcc.Size = UDim2.new(1, 0, 0, 3)
+topAcc.BackgroundColor3 = ACC
+topAcc.BorderSizePixel = 0
+topAcc.Parent = head
+corner(topAcc, 16)
+local ag = Instance.new("UIGradient", topAcc)
+ag.Color = ColorSequence.new(ACC, Color3.fromRGB(255,70,95))
+
+local t1 = txt(head, "TRAPPING SPOT", 17, TXT, Enum.Font.GothamBlack, Enum.TextXAlignment.Left)
+t1.Size = UDim2.new(1, -120, 1, 0)
+t1.Position = UDim2.new(0, 16, 0, 0)
+local v1 = txt(head, "v9.1", 10, ACC, Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+v1.Size = UDim2.new(0, 50, 0, 12)
+v1.Position = UDim2.new(0, 16, 0, 27)
+
+local function headBtn(t2, col, x)
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 26, 0, 26)
+b.Position = UDim2.new(1, x, 0.5, -13)
+b.BackgroundColor3 = col
+b.BorderSizePixel = 0
+b.Text = t2
+b.Font = Enum.Font.GothamBold
+b.TextSize = 11
+b.TextColor3 = Color3.new(1,1,1)
+b.Parent = head
+corner(b, 8)
+return b
+end
+headBtn("X", RED, -36).MouseButton1Click:Connect(function() win.Visible = false end)
+headBtn("–", Color3.fromRGB(58,61,78), -66).MouseButton1Click:Connect(function() win.Visible = false end)
+
+local drag, d0, p0
+reg(head.InputBegan:Connect(function(i)
+if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = true; d0 = i.Position; p0 = win.Position end
+end))
+reg(head.InputEnded:Connect(function(i)
+if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
+end))
+reg(UIS.InputChanged:Connect(function(i)
+if drag and i.UserInputType == Enum.UserInputType.MouseMovement then
+local d = i.Position - d0
+win.Position = UDim2.new(p0.X.Scale, p0.X.Offset + d.X, p0.Y.Scale, p0.Y.Offset + d.Y)
+end
+end))
+reg(UIS.InputBegan:Connect(function(i, g)
+if i.KeyCode == Enum.KeyCode.RightShift and not g and not UIS:GetFocusedTextBox() then
+win.Visible = not win.Visible
+end
+end))
+
+local foot = Instance.new("Frame")
+foot.Size = UDim2.new(1, 0, 0, 26)
+foot.Position = UDim2.new(0, 0, 1, -26)
+foot.BackgroundColor3 = Color3.fromRGB(15,16,21)
+foot.BorderSizePixel = 0
+foot.Parent = win
+corner(foot, 16)
+local ftxt = txt(foot, "TRAPPING SPOT v9.1   •   RightShift = hide UI   •   T = click TP", 9, SUB, Enum.Font.GothamMedium, Enum.TextXAlignment.Center)
+ftxt.Size = UDim2.new(1, 0, 1, 0)
+
+local side = Instance.new("Frame")
+side.Size = UDim2.new(0, 68, 1, -74)
+side.Position = UDim2.new(0, 0, 0, 48)
+side.BackgroundColor3 = Color3.fromRGB(15,16,21)
+side.BorderSizePixel = 0
+side.Parent = win
+corner(side, 12)
+
+local navBtns, pages = {}, {}
+local switchTab
+local navData = { "MOVE", "VIEW", "COMBAT", "PLAY", "SAVE", "SET" }
+for i, nm in ipairs(navData) do
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(1, -12, 0, 44)
+b.Position = UDim2.new(0, 6, 0, 6 + (i - 1) * 50)
+b.BackgroundColor3 = Color3.fromRGB(15,16,21)
+b.BorderSizePixel = 0
+b.Text = nm
+b.Font = Enum.Font.GothamBold
+b.TextSize = 10
+b.TextColor3 = SUB
+b.Parent = side
+corner(b, 9)
+local ind = Instance.new("Frame")
+ind.Size = UDim2.new(0, 3, 0, 22)
+ind.Position = UDim2.new(0, -1, 0.5, -11)
+ind.BackgroundColor3 = ACC
+ind.BorderSizePixel = 0
+ind.Visible = false
+ind.Parent = b
+corner(ind, 2)
+b.MouseButton1Click:Connect(function() switchTab(i) end)
+navBtns[i] = { btn = b, ind = ind }
+end
+
+local cont = Instance.new("Frame")
+cont.Size = UDim2.new(1, -82, 1, -82)
+cont.Position = UDim2.new(0, 74, 0, 52)
+cont.BackgroundTransparency = 1
+cont.Parent = win
+
+for i = 1, 6 do
+local pg = Instance.new("ScrollingFrame")
+pg.Size = UDim2.new(1, 0, 1, 0)
+pg.BackgroundTransparency = 1
+pg.BorderSizePixel = 0
+pg.ScrollBarThickness = 3
+pg.ScrollBarImageColor3 = ACC
+pg.AutomaticCanvasSize = Enum.AutomaticSize.Y
+pg.Visible = false
+pg.Parent = cont
+Instance.new("UIListLayout", pg).Padding = UDim.new(0, 6)
+pages[i] = pg
+end
+
+switchTab = function(i)
+for k, pg in ipairs(pages) do
+pg.Visible = (k == i)
+pg.CanvasPosition = Vector2.new(0, 0)
+end
+for k, nb in ipairs(navBtns) do
+nb.ind.Visible = (k == i)
+nb.btn.TextColor3 = (k == i) and TXT or SUB
+nb.btn.BackgroundColor3 = (k == i) and PAN or Color3.fromRGB(15,16,21)
+end
+end
+switchTab(1)
+
+local function section(pg, s)
+local l = txt(pg, "— " .. s:upper(), 10, ACC, Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+l.Size = UDim2.new(1, 0, 0, 16)
+end
+local function toggle(pg, label, cb)
+local on = false
+local row = Instance.new("Frame")
+row.Size = UDim2.new(1, 0, 0, 40)
+row.BackgroundColor3 = PAN
+row.BorderSizePixel = 0
+row.Parent = pg
+corner(row, 10)
+local l = txt(row, label, 12, TXT, Enum.Font.GothamMedium, Enum.TextXAlignment.Left)
+l.Size = UDim2.new(1, -64, 1, 0)
+l.Position = UDim2.new(0, 12, 0, 0)
+local sw = Instance.new("Frame")
+sw.Size = UDim2.new(0, 40, 0, 22)
+sw.Position = UDim2.new(1, -52, 0.5, -11)
+sw.BackgroundColor3 = Color3.fromRGB(50,52,64)
+sw.BorderSizePixel = 0
+sw.Parent = row
+corner(sw, 11)
+local kn = Instance.new("Frame")
+kn.Size = UDim2.new(0, 16, 0, 16)
+kn.Position = UDim2.new(0, 3, 0.5, -8)
+kn.BackgroundColor3 = Color3.fromRGB(185,187,200)
+kn.BorderSizePixel = 0
+kn.Parent = sw
+corner(kn, 8)
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(1, 0, 1, 0)
+btn.BackgroundTransparency = 1
+btn.Text = ""
+btn.Parent = row
+local function upd()
+sw.BackgroundColor3 = on and GRN or Color3.fromRGB(50,52,64)
+kn.Position = UDim2.new(0, on and 21 or 3, 0.5, -8)
+kn.BackgroundColor3 = on and Color3.new(1,1,1) or Color3.fromRGB(185,187,200)
+row.BackgroundColor3 = on and Color3.fromRGB(30,45,38) or PAN
+end
+btn.MouseButton1Click:Connect(function()
+on = not on
+upd()
+pcall(cb, on)
+end)
+end
+local function button(pg, label, cb, col)
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(1, 0, 0, 34)
+b.BackgroundColor3 = col or Color3.fromRGB(38,33,44)
+b.BorderSizePixel = 0
+b.Text = label
+b.Font = Enum.Font.GothamBold
+b.TextSize = 12
+b.TextColor3 = Color3.new(1,1,1)
+b.Parent = pg
+corner(b, 9)
+b.MouseButton1Click:Connect(function() pcall(cb) end)
+end
+local function stepper(pg, label, mn, mx, st, init, cb)
+local v = init
+local row = Instance.new("Frame")
+row.Size = UDim2.new(1, 0, 0, 34)
+row.BackgroundColor3 = PAN
+row.BorderSizePixel = 0
+row.Parent = pg
+corner(row, 9)
+local l = txt(row, label .. ": " .. v, 12, TXT, Enum.Font.Gotham, Enum.TextXAlignment.Left)
+l.Size = UDim2.new(1, -72, 1, 0)
+l.Position = UDim2.new(0, 12, 0, 0)
+local function mk(t2, x)
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 26, 0, 26)
+b.Position = UDim2.new(1, x, 0.5, -13)
+b.BackgroundColor3 = ACC
+b.Text = t2
+b.Font = Enum.Font.GothamBold
+b.TextSize = 14
+b.TextColor3 = Color3.new(1,1,1)
+b.BorderSizePixel = 0
+b.Parent = row
+corner(b, 7)
+return b
+end
+local mi, pl = mk("−", -62), mk("+", -30)
+local function rf() l.Text = label .. ": " .. v end
+mi.MouseButton1Click:Connect(function() v = cl(v - st, mn, mx); cb(v); rf() end)
+pl.MouseButton1Click:Connect(function() v = cl(v + st, mn, mx); cb(v); rf() end)
+end
+local function inputBox(pg, ph)
+local b = Instance.new("TextBox")
+b.Size = UDim2.new(1, 0, 0, 34)
+b.BackgroundColor3 = PAN
+b.BorderSizePixel = 0
+b.PlaceholderText = ph
+b.Font = Enum.Font.Gotham
+b.TextSize = 12
+b.TextColor3 = TXT
+b.PlaceholderColor3 = SUB
+b.Parent = pg
+corner(b, 9)
+return b
+end
+local function picker(pg)
+local row = Instance.new("Frame")
+row.Size = UDim2.new(1, 0, 0, 40)
+row.BackgroundColor3 = PAN
+row.BorderSizePixel = 0
+row.Parent = pg
+corner(row, 10)
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(1, 0, 1, 0)
+b.BackgroundTransparency = 1
+b.Text = "TARGET: none"
+b.Font = Enum.Font.GothamMedium
+b.TextSize = 12
+b.TextColor3 = TXT
+b.Parent = row
+local list = Instance.new("Frame")
+list.Size = UDim2.new(1, 0, 0, 0)
+list.Position = UDim2.new(0, 0, 1, 4)
+list.BackgroundColor3 = Color3.fromRGB(15,16,21)
+list.BorderSizePixel = 0
+list.Visible = false
+list.ZIndex = 8
+list.Parent = row
+corner(list, 9)
+local lsf = Instance.new("ScrollingFrame")
+lsf.Size = UDim2.new(1, -6, 0, 120)
+lsf.Position = UDim2.new(0, 3, 0, 3)
+lsf.BackgroundTransparency = 1
+lsf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+lsf.ScrollBarThickness = 3
+lsf.Parent = list
+Instance.new("UIListLayout", lsf).Padding = UDim.new(0, 2)
+local function build()
+for _, x in ipairs(lsf:GetChildren()) do if x:IsA("TextButton") then x:Destroy() end end
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= LP then
+local pb = Instance.new("TextButton")
+pb.Size = UDim2.new(1, 0, 0, 22)
+pb.BorderSizePixel = 0
+pb.BackgroundColor3 = (p.Name == targetName) and ACC or Color3.fromRGB(32,33,42)
+pb.Text = p.Name
+pb.Font = Enum.Font.Gotham
+pb.TextSize = 11
+pb.TextColor3 = Color3.new(1,1,1)
+pb.Parent = lsf
+pb.ZIndex = 8
+corner(pb, 5)
+pb.MouseButton1Click:Connect(function()
+targetName = p.Name
+b.Text = "TARGET: " .. p.Name
+list.Visible = false
+row.Size = UDim2.new(1, 0, 0, 40)
+end)
+end
+end
+end
+b.MouseButton1Click:Connect(function()
+build()
+list.Visible = not list.Visible
+row.Size = UDim2.new(1, 0, 0, list.Visible and 168 or 40)
+end)
+end
+
+local pgM, pgV, pgC, pgP, pgS, pgT = pages[1], pages[2], pages[3], pages[4], pages[5], pages[6]
+
+section(pgM, "Flight")
+toggle(pgM, "FLY (mouse aim up/down)", setFly)
+stepper(pgM, "Fly Speed", 10, 500, 10, flySpeed, function(v)
+flySpeed = v
+if flyOn then local h = hum(LP); if h then h.WalkSpeed = v end end
+end)
+toggle(pgM, "AUTO FORWARD", function(on) autoF = on; print("[HUB] auto fwd " .. (on and "ON" or "OFF")) end)
+toggle(pgM, "FREE CAM (mouse look)", setFreecam)
+stepper(pgM, "Freecam Speed", 5, 200, 5, fcSpeed, function(v) fcSpeed = v end)
+toggle(pgM, "CAR FLY (sit in a car)", setCarFly)
+stepper(pgM, "Car Speed", 10, 300, 10, cfSpeed, function(v) cfSpeed = v end)
+section(pgM, "Basic")
+toggle(pgM, "NOCLIP", setNoclip)
+toggle(pgM, "INF JUMP", function(on) infJump = on; print("[HUB] inf jump " .. (on and "ON" or "OFF")) end)
+toggle(pgM, "BHOP", function(on) bhopOn = on; print("[HUB] bhop " .. (on and "ON" or "OFF")) end)
+toggle(pgM, "SPEED", function(on)
+spdOn = on
+if on and spdOrig == nil then local h = hum(LP); if h then spdOrig = h.WalkSpeed end end
+print("[HUB] speed " .. (on and "ON" or "OFF"))
+end)
+stepper(pgM, "Walk Speed", 1, 200, 1, spdVal, function(v) spdVal = v end)
+toggle(pgM, "JUMP POWER", function(on) jpOn = on; print("[HUB] jump power " .. (on and "ON" or "OFF")) end)
+stepper(pgM, "Jump Power", 10, 300, 10, jpVal, function(v) jpVal = v end)
+toggle(pgM, "GRAVITY", function(on)
+gravOn = on
+if on and gravOrig == nil then local h = hum(LP); if h then gravOrig = h.Gravity end end
+print("[HUB] gravity " .. (on and "ON" or "OFF"))
+end)
+stepper(pgM, "Gravity", 0, 500, 10, gravVal, function(v) gravVal = v end)
+toggle(pgM, "HIP HEIGHT", function(on)
+hipOn = on
+if on and hipOrig == nil then local h = hum(LP); if h then hipOrig = h.HipHeight end end
+print("[HUB] hip height " .. (on and "ON" or "OFF"))
+end)
+stepper(pgM, "Hip Height", -3, 10, 0.5, hipVal, function(v) hipVal = v end)
+toggle(pgM, "SPINBOT", function(on) spinOn = on; print("[HUB] spin " .. (on and "ON" or "OFF")) end)
+stepper(pgM, "Spin Speed", 5, 200, 10, spinSpeed, function(v) spinSpeed = v end)
+
+section(pgV, "ESP")
+toggle(pgV, "ESP (tracers + boxes + names)", setEsp)
+local dotRow = Instance.new("Frame")
+dotRow.Size = UDim2.new(1, 0, 0, 30)
+dotRow.BackgroundTransparency = 1
+dotRow.Parent = pgV
+local dl = Instance.new("UIListLayout", dotRow)
+dl.FillDirection = Enum.FillDirection.Horizontal
+dl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+dl.Padding = UDim.new(0, 10)
+local colors = { Color3.fromRGB(255,80,80), Color3.fromRGB(80,255,120), Color3.fromRGB(255,220,80), Color3.fromRGB(80,160,255) }
+for _, c in ipairs(colors) do
+local db = Instance.new("TextButton")
+db.Size = UDim2.new(0, 24, 0, 24)
+db.BackgroundColor3 = c
+db.BorderSizePixel = 0
+db.Text = ""
+db.Parent = dotRow
+corner(db, 12)
+db.MouseButton1Click:Connect(function() espColorSet(c) end)
+end
+section(pgV, "Camera / Lighting")
+toggle(pgV, "FULLBRIGHT", setFullbright)
+toggle(pgV, "FOV ZOOM", function(on) fovOn = on; print("[HUB] fov " .. (on and "ON" or "OFF")) end)
+stepper(pgV, "FOV", 30, 120, 5, fovVal, function(v) fovVal = v end)
+toggle(pgV, "TIME HOLD", function(on) timeOn = on; print("[HUB] time hold " .. (on and "ON" or "OFF")) end)
+stepper(pgV, "Hour", 0, 24, 1, timeVal, function(v) timeVal = v end)
+
+section(pgC, "Combat")
+toggle(pgC, "HITBOX (grow others)", setHitbox)
+stepper(pgC, "Hitbox Size", 2, 15, 1, hbN, function(v)
+hbN = v
+if hbOn then
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= LP then hbRestore(p); hbScale(p) end
+end
+end
+end)
+toggle(pgC, "AIM LOCK (camera)", function(on)
+lockOn = on
+aimCamMode()
+print("[HUB] aimlock " .. (on and "ON" or "OFF"))
+end)
+toggle(pgC, "AIMBOT (camera + face)", function(on)
+aimOn = on
+if on then lockOn = true end
+aimCamMode()
+print("[HUB] aimbot " .. (on and "ON" or "OFF"))
+end)
+toggle(pgC, "INF AMMO", setAmmo)
+button(pgC, "SCAN AMMO (debug)", scanAmmo)
+toggle(pgC, "INF LEVEL (8000)", setLvl)
+button(pgC, "DUPE GUN", dupeGun)
+section(pgC, "Utility")
+toggle(pgC, "AUTO CLICK", function(on) acOn = on; print("[HUB] autoclick " .. (on and "ON" or "OFF")) end)
+stepper(pgC, "CPS", 1, 30, 1, acCps, function(v) acCps = v end)
+
+section(pgP, "Target")
+picker(pgP)
+button(pgP, "TP TO TARGET", tpTarget)
+button(pgP, "BRING TARGET", bringTarget)
+button(pgP, "BRING ALL", bringAll)
+button(pgP, "FLING TARGET", flingTarget)
+button(pgP, "FLING ALL", flingAll)
+button(pgP, "SPECTATE TARGET", function() setSpectate(true) end, GRN)
+button(pgP, "STOP SPECTATE", function() setSpectate(false) end, Color3.fromRGB(60,62,80))
+section(pgP, "Teleport")
+toggle(pgP, "CLICK TP (hold T)", function(on) ctpOn = on; print("[HUB] click tp " .. (on and "ON" or "OFF")) end)
+button(pgP, "TP TO SPAWN", tpSpawn)
+
+section(pgS, "Saves")
+local inName = inputBox(pgS, "save name")
+button(pgS, "SAVE POSITION", function() savePos(inName.Text) end)
+button(pgS, "TP TO LAST SAVE", function() tpSave() end)
+local saveBox = Instance.new("Frame")
+saveBox.Size = UDim2.new(1, 0, 0, 0)
+saveBox.BackgroundTransparency = 1
+saveBox.Parent = pgS
+Instance.new("UIListLayout", saveBox).Padding = UDim.new(0, 4)
+rebuildSaves = function()
+for _, x in ipairs(saveBox:GetChildren()) do if x:IsA("Frame") then x:Destroy() end end
+for i, s in ipairs(tps) do
+local row = Instance.new("Frame")
+row.Size = UDim2.new(1, 0, 0, 30)
+row.BackgroundColor3 = PAN
+row.BorderSizePixel = 0
+row.Parent = saveBox
+corner(row, 7)
+local l = txt(row, s.name, 11, TXT, Enum.Font.Gotham, Enum.TextXAlignment.Left)
+l.Size = UDim2.new(1, -90, 1, 0)
+l.Position = UDim2.new(0, 10, 0, 0)
+local function sb(t2, x, col, cb2)
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 40, 0, 22)
+b.Position = UDim2.new(1, x, 0.5, -11)
+b.BackgroundColor3 = col
+b.BorderSizePixel = 0
+b.Text = t2
+b.Font = Enum.Font.GothamBold
+b.TextSize = 10
+b.TextColor3 = Color3.new(1,1,1)
+b.Parent = row
+corner(b, 6)
+b.MouseButton1Click:Connect(function() pcall(cb2) end)
+end
+sb("TP", -54, ACC, function() tpSave(i) end)
+sb("DEL", -10, RED, function() delSave(i) end)
+end
+end
+
+section(pgT, "Performance")
+toggle(pgT, "LOW GFX MODE (more FPS)", setLowGfx)
+toggle(pgT, "FPS HUD", setFpsHud)
+section(pgT, "Settings")
+toggle(pgT, "ANTI AFK", function(on) afkOn = on; print("[HUB] antiafk " .. (on and "ON" or "OFF")) end)
+button(pgT, "RESET CAMERA", camRestore)
+button(pgT, "UNLOAD", unload, RED)
+local help = txt(pgT, "RightShift = hide/show GUI\nDrag header to move\nFreecam = mouse look, WASD move\nHold T with CLICK TP = teleport to mouse", 10, SUB)
+help.Size = UDim2.new(1, 0, 0, 64)
+help.TextWrapped = true
+
+print("[HUB] TRAPPING SPOT v9.1 loaded")
+
+end)
+
+if not ok then
+warn(err)
+local lp2 = game.Players.LocalPlayer
+if lp2 then
+local pg2 = lp2:FindFirstChild("PlayerGui")
+if pg2 then
+local sg2 = Instance.new("ScreenGui")
+sg2.ResetOnSpawn = false
+sg2.Parent = pg2
+local lbl = Instance.new("TextLabel", sg2)
+lbl.Size = UDim2.new(1, -20, 0, 160)
+lbl.Position = UDim2.new(0, 10, 0, 10)
+lbl.BackgroundColor3 = Color3.fromRGB(120,20,20)
+lbl.Text = "ERROR:\n" .. tostring(err)
+lbl.Font = Enum.Font.Code
+lbl.TextSize = 13
+lbl.TextColor3 = Color3.new(1,1,1)
+lbl.TextWrapped = true
+end
+end
+end
